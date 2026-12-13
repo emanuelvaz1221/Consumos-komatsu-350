@@ -1,16 +1,195 @@
-{
-  "name": "Consumo Máquina",
-  "short_name": "Consumo",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "#f1f5f9",
-  "theme_color": "#1e3a8a",
-  "icons": [
-    {
-      "src": "data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%231e3a8a'/><text x='50' y='68' font-size='55' text-anchor='middle' fill='white'>⛽</text></svg>",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1e3a8a">
+    <title>Consumo Máquina</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        :root { --primary: #1e3a8a; --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 0 0 70px 0; }
+        header { background: var(--primary); color: white; padding: 16px; text-align: center; font-size: 1.2rem; font-weight: bold; position: sticky; top: 0; z-index: 10; }
+        .container { padding: 16px; max-width: 500px; margin: auto; }
+        .card { background: var(--card); border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+        label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+        input { width: 100%; padding: 12px; margin-bottom: 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1.1rem; box-sizing: border-box; }
+        button.btn-save { width: 100%; background: var(--primary); color: white; border: none; padding: 14px; border-radius: 8px; font-size: 1.1rem; font-weight: bold; cursor: pointer; }
+        button.btn-save:active { opacity: 0.9; }
+        .result-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px; text-align: center; margin-top: 10px; }
+        .result-value { font-size: 1.8rem; font-weight: bold; color: var(--primary); }
+        .result-sub { font-size: 0.85rem; color: #475569; margin-top: 4px; }
+        .nav { position: fixed; bottom: 0; width: 100%; background: white; display: flex; border-top: 1px solid #e2e8f0; height: 60px; }
+        .nav button { flex: 1; border: none; background: none; font-size: 0.95rem; font-weight: 600; color: #64748b; cursor: pointer; }
+        .nav button.active { color: var(--primary); border-top: 3px solid var(--primary); }
+        .hidden { display: none; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { padding: 10px 6px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+        th { color: #475569; }
+        .btn-del { background: #ef4444; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; }
+        .info-anterior { font-size: 0.85rem; background: #fef3c7; padding: 10px; border-radius: 8px; margin-bottom: 14px; color: #92400e; }
+    </style>
+</head>
+<body>
+
+<header>⛽ Consumo Máquina</header>
+
+<!-- SEPARADOR 1: REGISTAR -->
+<div id="tab-calc" class="container">
+    <div id="info-anterior" class="info-anterior">Sem registos anteriores. Este será o ponto de partida.</div>
+    
+    <div class="card">
+        <label>Horas Atuais (Contador)</label>
+        <input type="number" step="0.1" id="horas" placeholder="Ex: 1250.5">
+
+        <label>Centímetros Antes de Abastecer (cm)</label>
+        <input type="number" step="0.1" id="cmAntes" placeholder="Ex: 15.0">
+
+        <label>Litros Abastecidos (L)</label>
+        <input type="number" step="0.1" id="litrosAbast" placeholder="Ex: 120">
+
+        <button class="btn-save" onclick="registar()">Calcular e Guardar</button>
+    </div>
+
+    <div id="resultado" class="card hidden">
+        <div class="result-box">
+            <div>Média de Consumo</div>
+            <div class="result-value" id="res-media">-- L/h</div>
+            <div class="result-sub" id="res-detalhes"></div>
+        </div>
+    </div>
+</div>
+
+<!-- SEPARADOR 2: HISTÓRICO -->
+<div id="tab-hist" class="container hidden">
+    <div class="card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Horas</th>
+                    <th>Cm Fin.</th>
+                    <th>Média</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="tabela-corpo"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- BARRA INFERIOR -->
+<div class="nav">
+    <button id="btn-tab-calc" class="active" onclick="mudarTab('calc')">📝 Registar</button>
+    <button id="btn-tab-hist" onclick="mudarTab('hist')">📊 Histórico</button>
+</div>
+
+<script>
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js');
     }
-  ]
-}
+
+    const FATOR_L_POR_CM = 50 / 6.5;
+    let registos = JSON.parse(localStorage.getItem('consumos_maquina')) || [];
+
+    function atualizarInfoAnterior() {
+        const div = document.getElementById('info-anterior');
+        if (registos.length > 0) {
+            const ult = registos[registos.length - 1];
+            div.innerHTML = `<strong>Último registo:</strong> ${ult.horas}h | ${ult.litrosFinais.toFixed(1)} L (${ult.cmFinais.toFixed(1)} cm)`;
+        } else {
+            div.innerHTML = `<strong>1º Registo:</strong> Preencha os dados iniciais para servir de base ao próximo cálculo.`;
+        }
+    }
+
+    function registar() {
+        const horas = parseFloat(document.getElementById('horas').value);
+        const cmAntes = parseFloat(document.getElementById('cmAntes').value);
+        const litrosAbast = parseFloat(document.getElementById('litrosAbast').value);
+
+        if (isNaN(horas) || isNaN(cmAntes) || isNaN(litrosAbast)) {
+            alert("Por favor, preencha todos os campos.");
+            return;
+        }
+
+        const litrosAntes = cmAntes * FATOR_L_POR_CM;
+        const litrosFinais = litrosAntes + litrosAbast;
+        const cmFinais = litrosFinais / FATOR_L_POR_CM;
+
+        let media = null;
+        if (registos.length > 0) {
+            const anterior = registos[registos.length - 1];
+            const diffHoras = horas - anterior.horas;
+            if (diffHoras <= 0) {
+                alert("As horas atuais têm de ser superiores às horas do último registo (" + anterior.horas + "h).");
+                return;
+            }
+            const litrosGastos = anterior.litrosFinais - litrosAntes;
+            media = litrosGastos / diffHoras;
+        }
+
+        const novoRegisto = {
+            id: Date.now(),
+            data: new Date().toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }),
+            horas: horas,
+            cmAntes: cmAntes,
+            litrosAbast: litrosAbast,
+            litrosFinais: litrosFinais,
+            cmFinais: cmFinais,
+            media: media
+        };
+
+        registos.push(novoRegisto);
+        localStorage.setItem('consumos_maquina', JSON.stringify(registos));
+
+        document.getElementById('resultado').classList.remove('hidden');
+        document.getElementById('res-media').innerText = media !== null ? `${media.toFixed(2)} L/h` : "Base Guardada";
+        document.getElementById('res-detalhes').innerText = `Ficou com ${litrosFinais.toFixed(1)} L (${cmFinais.toFixed(1)} cm no depósito)`;
+
+        document.getElementById('horas').value = '';
+        document.getElementById('cmAntes').value = '';
+        document.getElementById('litrosAbast').value = '';
+
+        atualizarInfoAnterior();
+        renderizarTabela();
+    }
+
+    function apagar(id) {
+        if (confirm("Apagar este registo?")) {
+            registos = registos.filter(r => r.id !== id);
+            localStorage.setItem('consumos_maquina', JSON.stringify(registos));
+            atualizarInfoAnterior();
+            renderizarTabela();
+        }
+    }
+
+    function renderizarTabela() {
+        const tbody = document.getElementById('tabela-corpo');
+        tbody.innerHTML = '';
+        [...registos].reverse().forEach(r => {
+            const mediaTxt = r.media !== null ? `<strong>${r.media.toFixed(2)} L/h</strong>` : 'Inicial';
+            tbody.innerHTML += `
+                <tr>
+                    <td>${r.data}</td>
+                    <td>${r.horas}h</td>
+                    <td>${r.cmFinais.toFixed(1)} cm</td>
+                    <td>${mediaTxt}</td>
+                    <td><button class="btn-del" onclick="apagar(${r.id})">X</button></td>
+                </tr>
+            `;
+        });
+    }
+
+    function mudarTab(tab) {
+        document.getElementById('tab-calc').classList.toggle('hidden', tab !== 'calc');
+        document.getElementById('tab-hist').classList.toggle('hidden', tab !== 'hist');
+        document.getElementById('btn-tab-calc').classList.toggle('active', tab === 'calc');
+        document.getElementById('btn-tab-hist').classList.toggle('active', tab === 'hist');
+    }
+
+    atualizarInfoAnterior();
+    renderizarTabela();
+</script>
+
+</body>
+</html>
